@@ -27,7 +27,7 @@ The [playbooks in `docs/`](docs/README.md) cover the details: [applying changes 
 
 ## Running Terraform locally
 
-You need Terraform 1.17 and an OCI API key in the `DEFAULT` profile of `~/.oci/config`.
+You need Terraform 1.17 and an OCI API key in the `DEFAULT` profile of `~/.oci/config` (see [Set up the OCI CLI](docs/oci/manual-operations.md#set-up-the-oci-cli)).
 
 The budget alert recipients are not in the repo. Set them as a JSON list, in the same order as the `BUDGET_ALERT_RECIPIENTS` repository secret:
 

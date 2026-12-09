@@ -32,6 +32,46 @@ Allow group 'Default'/'terraform-ci-apply' to manage buckets in tenancy
 Allow group 'Default'/'terraform-ci-apply' to manage usage-budgets in tenancy
 ```
 
+### Access roles
+
+People get access through these groups and roles, all in the Default identity domain. Give each person the smallest one that covers their work. See [Add a team member](#add-a-team-member).
+
+| Role | Kind | What it allows |
+| --- | --- | --- |
+| `Administrators` | Group, policy `Tenant Admin Policy` | Everything in the tenancy. Required to change the credit card or upgrade the account. Break-glass only. |
+| Identity domain administrator | Identity domain admin role | Superuser of the Default domain: users, groups and roles, including adding anyone to `Administrators`. Treat as break-glass. |
+| `infra-operators` | Group, policy `policy-waterloorocketry-operators` | Read everything, start, stop and reboot VMs, open serial consoles, view costs. Infrastructure changes still go through PRs. |
+| `billing-managers` | Group, policy `policy-waterloorocketry-billing-managers` | Invoices, payment history, subscription details, Cost Analysis and billing support tickets. Budgets are read-only, because Terraform manages them. |
+
+`policy-waterloorocketry-operators`:
+
+```text
+Allow group 'Default'/'infra-operators' to read all-resources in tenancy
+Allow group 'Default'/'infra-operators' to use instances in tenancy
+Allow group 'Default'/'infra-operators' to read usage-report in tenancy
+Allow group 'Default'/'infra-operators' to manage instance-console-connection in tenancy
+```
+
+`read all-resources` also lets operators read every bucket, including the Terraform state. `use instances` also allows updates such as renaming a VM; the drift check reports those.
+
+`policy-waterloorocketry-billing-managers`:
+
+```text
+Allow group 'Default'/'billing-managers' to manage accountmanagement-family in tenancy
+Allow group 'Default'/'billing-managers' to manage invoices in tenancy
+Allow group 'Default'/'billing-managers' to manage invoice-preferences in tenancy
+Allow group 'Default'/'billing-managers' to read subscription in tenancy
+Allow group 'Default'/'billing-managers' to read billing-schedules in tenancy
+Allow group 'Default'/'billing-managers' to read subscribed-services in tenancy
+Allow group 'Default'/'billing-managers' to read rate-cards in tenancy
+Allow group 'Default'/'billing-managers' to read computed-usages in tenancy
+Allow group 'Default'/'billing-managers' to manage usage-report in tenancy
+Allow group 'Default'/'billing-managers' to read usage-budgets in tenancy
+Allow group 'Default'/'billing-managers' to manage tickets in tenancy
+```
+
+Oracle's docs say that changing the credit card or upgrading the account requires the `Administrators` group, and no policy grants it. To let a billing manager do it, add them to `Administrators` for that change, then remove them. OCI rejects comma-separated resource types in one statement, so each resource type has its own line.
+
 ### Other manual resources
 
 | Area | Resources | Why it stays manual |
@@ -43,6 +83,121 @@ Allow group 'Default'/'terraform-ci-apply' to manage usage-budgets in tenancy
 | Inside the VMs | SSH keys, OS packages, services, data | Terraform ignores instance `metadata`. |
 | Instance power state | Start, stop, reboot | Not set in the config, so it causes no drift. |
 | Oracle-managed | `ManagedCompartmentForPaaS` and policy `PSM-root-policy-compartments`; OS Management Hub sources and profiles; identity domain system apps; the VCN DNS resolver, view and protected zones | Owned by Oracle services. Do not edit them. |
+
+## Set up the OCI CLI
+
+1. Install it with [Oracle's install guide](https://docs.oracle.com/en-us/iaas/Content/API/SDKDocs/cliinstall.htm). On macOS: `brew install oci-cli`.
+2. Configure it with an API key for your own user:
+
+   ```sh
+   oci setup config
+   ```
+
+   It asks for your user OCID (console: your profile icon > **My profile**), the tenancy OCID, and the region (`ca-toronto-1`), and it creates a key pair. Upload the public key it prints the path of: **My profile** > **API keys** > **Add API key** > **Paste a public key**.
+
+   For a short session without a stored key, use `oci session authenticate --region ca-toronto-1` instead, and add `--auth security_token` to each command.
+3. Check it works:
+
+   ```sh
+   oci os ns get   # prints the namespace, yzpwk4utrxdv
+   ```
+
+The CLI acts with your user's permissions. The user commands below need the identity domain administrator role.
+
+## Add a team member
+
+Set these once in your shell. `DOMAIN` is the Default identity domain's endpoint.
+
+```sh
+DOMAIN=https://idcs-55e465aae6374e20948501b4c3b3e663.identity.oraclecloud.com:443
+EMAIL="<their email>"
+```
+
+1. **Create the user**, if they have no account yet. Console: **Identity & Security** > **Domains** > **Default** > **Users** > **Create user**, with their email as the username. CLI:
+
+   ```sh
+   oci identity-domains user create --endpoint "$DOMAIN" \
+     --schemas '["urn:ietf:params:scim:schemas:core:2.0:User"]' \
+     --user-name "$EMAIL" \
+     --name '{"givenName":"<first name>","familyName":"<last name>"}' \
+     --emails "[{\"value\":\"$EMAIL\",\"type\":\"work\",\"primary\":true}]"
+   ```
+
+   They get an activation email. If it does not arrive, use **Reset password** on their user page.
+
+2. **Look up their user ID** (CLI only):
+
+   ```sh
+   USER_ID=$(oci identity-domains users list --endpoint "$DOMAIN" \
+     --filter "userName eq \"$EMAIL\"" --query 'data.resources[0].id' --raw-output)
+   ```
+
+3. **Add them to the group for their role** (see [Access roles](#access-roles)). Console: **Domains** > **Default** > **Groups** > the group > **Add users**. CLI, with `GROUP` set to `infra-operators`, `billing-managers` or `Administrators`:
+
+   ```sh
+   GROUP=infra-operators
+   GROUP_ID=$(oci identity-domains groups list --endpoint "$DOMAIN" \
+     --filter "displayName eq \"$GROUP\"" --query 'data.resources[0].id' --raw-output)
+   oci identity-domains group patch --endpoint "$DOMAIN" --group-id "$GROUP_ID" \
+     --schemas '["urn:ietf:params:scim:api:messages:2.0:PatchOp"]' \
+     --operations "[{\"op\":\"add\",\"path\":\"members\",\"value\":[{\"type\":\"User\",\"value\":\"$USER_ID\"}]}]"
+   ```
+
+   Membership takes effect at once; the policies are already in place.
+
+4. **Break-glass admins only:** do both of these.
+   - Add them to the `Administrators` group, as in step 3 with `GROUP=Administrators`. This gives full access to the tenancy's resources and billing.
+   - Assign the identity domain administrator role. This lets them manage users, groups and roles. Console: **Domains** > **Default** > **Users** > the user > **Administrator roles** > **Identity domain administrator**. CLI:
+
+     ```sh
+     ROLE_ID=$(oci identity-domains app-roles list --endpoint "$DOMAIN" \
+       --filter 'displayName eq "Identity Domain Administrator"' --query 'data.resources[0].id' --raw-output)
+     oci identity-domains grant create --endpoint "$DOMAIN" \
+       --schemas '["urn:ietf:params:scim:schemas:oracle:idcs:Grant"]' \
+       --grant-mechanism ADMINISTRATOR_TO_USER --app '{"value":"IDCSAppId"}' \
+       --grantee "{\"type\":\"User\",\"value\":\"$USER_ID\"}" \
+       --entitlement "{\"attributeName\":\"appRoles\",\"attributeValue\":\"$ROLE_ID\"}"
+     ```
+
+5. Ask them to sign in and set up MFA.
+6. Ask them to check one thing their role allows. For example, an operator stops and starts a VM; a billing manager opens **Invoices** and **Cost Analysis**.
+
+To see who holds a role: **Domains** > **Default** > **Groups** > the group > **Users**, or **Domains** > **Default** > **Admin roles** > **Identity domain administrator** > **Manage users**. Do not list role holders in this repo; it is public.
+
+### Remove a team member
+
+With `DOMAIN`, `EMAIL` and `USER_ID` set as above:
+
+1. **Remove them from each group.** Console: the group > **Users** > the user > **Remove**. CLI, once per group:
+
+   ```sh
+   GROUP_ID=$(oci identity-domains groups list --endpoint "$DOMAIN" \
+     --filter "displayName eq \"$GROUP\"" --query 'data.resources[0].id' --raw-output)
+   oci identity-domains group patch --endpoint "$DOMAIN" --group-id "$GROUP_ID" \
+     --schemas '["urn:ietf:params:scim:api:messages:2.0:PatchOp"]' \
+     --operations "[{\"op\":\"remove\",\"path\":\"members[value eq \\\"$USER_ID\\\"]\"}]"
+   ```
+
+2. **Remove the identity domain administrator role**, if they have it. Console: the user > **Administrator roles**. CLI, with `ROLE_ID` set as in step 4 above:
+
+   ```sh
+   GRANT_ID=$(oci identity-domains grants list --endpoint "$DOMAIN" \
+     --filter "grantee.value eq \"$USER_ID\" and entitlement.attributeValue eq \"$ROLE_ID\"" \
+     --query 'data.resources[0].id' --raw-output)
+   oci identity-domains grant delete --endpoint "$DOMAIN" --grant-id "$GRANT_ID" --force
+   ```
+
+3. **Deactivate the user.** Console: the user > **Deactivate**. CLI:
+
+   ```sh
+   oci identity-domains user patch --endpoint "$DOMAIN" --user-id "$USER_ID" \
+     --schemas '["urn:ietf:params:scim:api:messages:2.0:PatchOp"]' \
+     --operations '[{"op":"replace","path":"active","value":false}]'
+   ```
+
+4. If they had a CI key, [rotate it](#rotate-a-ci-api-key).
+
+Keep at least two break-glass admins. Do not remove the last member of `Administrators`.
 
 ## Rotate a CI API key
 
