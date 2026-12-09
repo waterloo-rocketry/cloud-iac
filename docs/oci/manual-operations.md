@@ -86,6 +86,8 @@ Oracle's docs say that changing the credit card or upgrading the account require
 
 ## Set up the OCI CLI
 
+Console: [My profile](https://cloud.oracle.com/identity/domains/my-profile?region=ca-toronto-1)
+
 1. Install it with [Oracle's install guide](https://docs.oracle.com/en-us/iaas/Content/API/SDKDocs/cliinstall.htm). On macOS: `brew install oci-cli`.
 2. Configure it with an API key for your own user:
 
@@ -105,6 +107,8 @@ Oracle's docs say that changing the credit card or upgrading the account require
 The CLI acts with your user's permissions. The user commands below need the identity domain administrator role.
 
 ## Add a team member
+
+Console: [Identity domains](https://cloud.oracle.com/identity/domains?region=ca-toronto-1)
 
 Set these once in your shell. `DOMAIN` is the Default identity domain's endpoint.
 
@@ -201,6 +205,8 @@ Keep at least two break-glass admins. Do not remove the last member of `Administ
 
 ## Rotate a CI API key
 
+Console: [Identity domains](https://cloud.oracle.com/identity/domains?region=ca-toronto-1)
+
 Rotate a CI user's key when it may have leaked, or when someone who had it leaves the team. A user can have at most 3 API keys, so the old and new keys can overlap.
 
 1. Generate a key pair on your machine:
@@ -231,6 +237,8 @@ Rotate a CI user's key when it may have leaked, or when someone who had it leave
 
 ## Give CI access to a new kind of resource
 
+Console: [Policies](https://cloud.oracle.com/identity/domains/policies?region=ca-toronto-1)
+
 The apply user can only manage the resource types in the [CI policy statements](#terraform-bootstrap). Before merging a PR that adds a resource type they do not cover (for example a load balancer or a vault), add a statement for the apply group, and add it to that list:
 
 ```text
@@ -252,6 +260,8 @@ Never give either CI group `manage policies`, `manage groups`, `manage users` or
 
 ## Instances
 
+Console: [Instances](https://cloud.oracle.com/compute/instances?region=ca-toronto-1)
+
 - **Start, stop or reboot:** **Compute** > **Instances** > the instance > **Start**, **Stop** or **Reboot**. This causes no drift.
 - **SSH keys:** change them on the host, in `~/.ssh/authorized_keys`. Terraform ignores instance metadata. A metadata change made through Terraform could recreate the instance.
 - **Resize** (OCPUs, memory) or **rename:** use a PR. The plan should show an in-place update.
@@ -260,6 +270,8 @@ Never give either CI group `manage policies`, `manage groups`, `manage users` or
 - **`Out of host capacity`** when creating an A1 instance: a temporary shortage of Always Free capacity. Try again later.
 
 ## Stay in the Always Free tier
+
+Console: [Cost Analysis](https://cloud.oracle.com/account-management/cost-analysis?region=ca-toronto-1)
 
 Keep every resource within Oracle's [Always Free resources](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm). The limits apply to the whole tenancy, so add up all existing resources, not only the ones in your PR.
 
